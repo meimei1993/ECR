@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Excel GAP 差異比較工具｜HTML版</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{
+  --bg:#f6fbff;--card:#ffffff;--ink:#1f2f3a;--muted:#607887;--blue:#7cc7f2;--blue2:#e7f6ff;
+  --line:#b9c8d3;--ok:#e8f7ea;--bad:#ffe0e0;--warn:#fff1c9;--new:#dcf4df;--remove:#f8d7da;--qty:#dceeff;--shadow:#9ec7df33;
+}
+*{box-sizing:border-box}body{margin:0;font-family:"Microsoft JhengHei",Arial,sans-serif;background:linear-gradient(180deg,#eef9ff,#fff 45%);color:var(--ink)}
+header{padding:28px 18px 12px;text-align:center}h1{margin:0;font-size:28px;letter-spacing:.5px}header p{margin:8px 0;color:var(--muted)}
+.wrap{max-width:1280px;margin:0 auto;padding:14px}.card{background:var(--card);border:1px solid #d7e7f1;border-radius:18px;box-shadow:0 12px 32px var(--shadow);padding:18px;margin-bottom:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.drop{border:2px dashed var(--blue);border-radius:18px;background:var(--bg);min-height:130px;padding:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transition:.15s}.drop.drag{background:#eaf8ff;transform:translateY(-1px)}.drop strong{font-size:18px}.drop span{color:var(--muted);margin-top:5px}.drop input{margin-top:14px;max-width:100%}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}.field{display:flex;flex-direction:column;gap:5px;min-width:180px;flex:0 1 auto}.field.wide{min-width:260px;flex:1}.field label{font-weight:700;font-size:13px;color:#405d6c}select,input[type="number"],input[type="text"]{height:39px;border:1px solid var(--line);border-radius:11px;padding:0 10px;background:white;color:var(--ink)}
+.btn{border:0;border-radius:13px;padding:11px 16px;font-weight:800;cursor:pointer;background:#268cc8;color:white;box-shadow:0 6px 14px #6fbce433}.btn.secondary{background:#e9f5fc;color:#276584;box-shadow:none}.btn.ghost{background:white;color:#276584;border:1px solid #bdd8e8;box-shadow:none}.btn:disabled{opacity:.5;cursor:not-allowed}.note{font-size:13px;color:var(--muted);line-height:1.55}.hidden{display:none!important}
+.sectionTitle{margin:14px 0 8px;font-size:17px}.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;max-height:210px;overflow:auto;border:1px solid #d9e8f4;border-radius:13px;padding:10px;background:#fbfdff}.checks label{display:flex;gap:7px;align-items:center;font-size:14px}.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.status{font-weight:800;color:#276584}.pill{display:inline-block;padding:4px 9px;border-radius:99px;background:var(--blue2);color:#276584;font-size:12px;font-weight:800;margin-left:6px}
+.tablebox{overflow:auto;max-height:64vh;border:1px solid var(--line);border-radius:13px;background:white;margin-top:12px}table{border-collapse:collapse;width:max-content;min-width:100%;font-size:14px}th,td{border:1px solid #999;padding:6px 10px;white-space:nowrap;text-align:left}th{background:#eaf6ff;position:sticky;top:0;z-index:1}td.num{text-align:right}.same{background:var(--ok)}.diff{background:var(--bad)}.miss{background:var(--warn)}.new{background:var(--new)}.remove{background:var(--remove)}.qtychg{background:var(--qty)}.small{font-size:12px;color:#6e7f89}.summaryGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.kpi{background:#f7fbff;border:1px solid #d8e9f3;border-radius:14px;padding:12px}.kpi b{display:block;font-size:22px}.kpi span{font-size:12px;color:var(--muted)}
+@media(max-width:800px){.grid2{grid-template-columns:1fr}.field{min-width:100%;}.btn{width:100%}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Excel GAP 差異比較工具</h1>
+  <p>整合版：可選欄位、可統整同 PN、QTY 自動算差額、REV 不做數字相減，並可下載差異報表。</p>
+</header>
+<div class="wrap">
+  <div class="grid2">
+    <div class="drop" id="drop1"><strong>OLD / Excel 1</strong><span id="name1">拖曳或選擇第一份 Excel</span><input id="file1" type="file" accept=".xlsx,.xls,.csv"></div>
+    <div class="drop" id="drop2"><strong>NEW / Excel 2</strong><span id="name2">拖曳或選擇第二份 Excel</span><input id="file2" type="file" accept=".xlsx,.xls,.csv"></div>
+  </div>
+
+  <div class="card hidden" id="setup">
+    <div class="row">
+      <div class="field"><label>Excel 1 工作表</label><select id="sheet1"></select></div>
+      <div class="field"><label>Excel 2 工作表</label><select id="sheet2"></select></div>
+      <div class="field"><label>標題列在第幾列</label><input id="headerRow" type="number" value="1" min="1"></div>
+      <button class="btn secondary" id="reloadCols">重新讀取欄位</button>
+    </div>
+    <p class="note">會優先自動選擇名稱含 BOM 的工作表；欄位名稱會自動去空白、大小寫統一，並支援 PN / PART NO / PARTNUMBER / QTY / REV 等常見別名。</p>
+
+    <h3 class="sectionTitle">主要欄位設定</h3>
+    <div class="row">
+      <div class="field wide"><label>主鍵欄位（Part Number / PN）</label><select id="keyCol"></select></div>
+      <div class="field wide"><label>Revision 欄位（可選，空白則不比）</label><select id="revCol"></select></div>
+      <div class="field wide"><label>Quantity 欄位（可選，空白則不算 GAP）</label><select id="qtyCol"></select></div>
+    </div>
+
+    <h3 class="sectionTitle">額外要比較的欄位 <span class="small">不會預先勾選，妳自己挑。</span></h3>
+    <div class="checks" id="compareCols"></div>
+    <div class="tools">
+      <button class="btn ghost" id="clearChecks">清除勾選</button>
+      <button class="btn ghost" id="selectVisible">勾選全部額外欄位</button>
+    </div>
+
+    <h3 class="sectionTitle">輸出設定</h3>
+    <div class="row">
+      <label><input type="checkbox" id="groupByKey" checked> 同一 Part Number 統整成一筆（QTY 加總、REV 合併）</label>
+      <label><input type="checkbox" id="onlyDiff" checked> 只顯示有差異/新增/移除</label>
+      <label><input type="checkbox" id="includeMfg" checked> 若有 MFG 分頁，自動帶 TYPE / MFG</label>
+      <button class="btn" id="compareBtn">產生差異表格</button>
+    </div>
+    <p class="note">QTY GAP 固定為 <b>Excel 2 - Excel 1</b>。例如 Excel1 的 PART A 是 5，Excel2 是 8，QTY GAP 會顯示 3。</p>
+  </div>
+
+  <div class="card hidden" id="resultCard">
+    <div class="summaryGrid" id="kpis"></div>
+    <div class="row" style="justify-content:space-between;margin-top:12px">
+      <div class="status" id="summary"></div>
+      <div><button class="btn secondary" id="downloadCsv">下載 CSV</button> <button class="btn secondary" id="downloadXlsx">下載 Excel</button></div>
+    </div>
+    <div class="tablebox"><table id="resultTable"></table></div>
+  </div>
+</div>
+<script>
+let wb1=null, wb2=null, rows1=[], rows2=[], headers=[], outRows=[], outMeta=[];
+const $=id=>document.getElementById(id);
+const BLANK='（不選）';
+function clean(v){ return v===null||v===undefined ? '' : String(v).trim(); }
+function canonical(h){
+  let s=clean(h).toUpperCase().replace(/[\s\-.\/]+/g,'_').replace(/_+/g,'_').replace(/^_|_$/g,'');
+  const map={
+    'PARTNUMBER':'PART_NUMBER','PART_NO':'PART_NUMBER','PART_NUM':'PART_NUMBER','PART':'PART_NUMBER','PN':'PART_NUMBER','ITEM':'PART_NUMBER','ITEM_NUMBER':'PART_NUMBER','料號':'PART_NUMBER','部品':'PART_NUMBER',
+    'QTY':'QUANTITY','QTY_':'QUANTITY','數量':'QUANTITY','数量':'QUANTITY','QTY_PER':'QUANTITY',
+    'REV':'REVISION','RE':'REVISION','VER':'REVISION','VERSION':'REVISION','版次':'REVISION','版本':'REVISION',
+    'MFG_PART_NUM':'TYPE','MANUFACTURER_PART_NUMBER':'TYPE','TYPE_DESCRIPTION':'TYPE',
+    'MANUFACTURER_NAME':'MFG','MANUFACTURER':'MFG','SUPPLIER':'MFG','廠商':'MFG'
+  };
+  return map[s] || s;
+}
+function num(v){ const s=clean(v).replace(/,/g,''); if(s==='') return null; const n=Number(s); return Number.isFinite(n)?n:null; }
+function niceNum(n){ if(n===null||n===undefined||!Number.isFinite(n)) return ''; return Math.round(n*1e9)/1e9; }
+function sameVal(a,b){ const na=num(a), nb=num(b); if(na!==null && nb!==null) return Math.abs(na-nb)<1e-9; return clean(a)===clean(b); }
+function readFile(file, which){
+  const r=new FileReader();
+  r.onload=e=>{ try{
+    const data=new Uint8Array(e.target.result);
+    const wb=XLSX.read(data,{type:'array',cellDates:true,raw:false});
+    if(which===1){wb1=wb;$('name1').textContent=file.name}else{wb2=wb;$('name2').textContent=file.name}
+    refreshSheets();
+  }catch(err){alert('讀取失敗：'+err.message)} };
+  r.readAsArrayBuffer(file);
+}
+function bindDrop(id,input,which){
+  const d=$(id), f=$(input); f.onchange=()=>f.files[0]&&readFile(f.files[0],which);
+  d.addEventListener('dragover',e=>{e.preventDefault();d.classList.add('drag')});
+  d.addEventListener('dragleave',()=>d.classList.remove('drag'));
+  d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('drag');const file=e.dataTransfer.files[0];if(file)readFile(file,which)});
+}
+bindDrop('drop1','file1',1); bindDrop('drop2','file2',2);
+function fillSelect(sel, arr, allowBlank=false){
+  sel.innerHTML=''; if(allowBlank){ const o=document.createElement('option'); o.value=''; o.textContent=BLANK; sel.appendChild(o); }
+  arr.forEach(x=>{const o=document.createElement('option');o.value=x;o.textContent=x;sel.appendChild(o)});
+}
+function bestSheet(wb, keyword){ const found=wb.SheetNames.find(s=>String(s).toUpperCase().includes(keyword)); return found || wb.SheetNames[0]; }
+function refreshSheets(){
+  if(!wb1||!wb2) return;
+  $('setup').classList.remove('hidden');
+  fillSelect($('sheet1'),wb1.SheetNames); fillSelect($('sheet2'),wb2.SheetNames);
+  $('sheet1').value=bestSheet(wb1,'BOM'); $('sheet2').value=bestSheet(wb2,'BOM');
+  loadColumns();
+}
+function sheetRows(wb, sheet){ return XLSX.utils.sheet_to_json(wb.Sheets[sheet],{header:1,raw:false,defval:''}); }
+function headerMap(rows){
+  const hr=Math.max(1,Number($('headerRow').value)||1)-1;
+  const raw=(rows[hr]||[]).map(clean);
+  const map=[]; const seen={};
+  raw.forEach((h,i)=>{ if(!h)return; let c=canonical(h); if(seen[c]){seen[c]++; c=c+'_'+seen[c]} else seen[c]=1; map.push({idx:i, raw:h, key:c}); });
+  return map;
+}
+function loadColumns(){
+  if(!wb1||!wb2)return;
+  rows1=sheetRows(wb1,$('sheet1').value); rows2=sheetRows(wb2,$('sheet2').value);
+  const m1=headerMap(rows1), m2=headerMap(rows2);
+  const keys1=m1.map(x=>x.key), keys2=m2.map(x=>x.key);
+  headers=keys1.filter(h=>keys2.includes(h));
+  if(headers.length===0){ alert('兩份 Excel 找不到相同欄位名稱。請確認工作表與標題列位置。'); return; }
+  fillSelect($('keyCol'),headers); fillSelect($('revCol'),headers,true); fillSelect($('qtyCol'),headers,true);
+  if(headers.includes('PART_NUMBER')) $('keyCol').value='PART_NUMBER';
+  if(headers.includes('REVISION')) $('revCol').value='REVISION';
+  if(headers.includes('QUANTITY')) $('qtyCol').value='QUANTITY';
+  renderChecks();
+}
+function renderChecks(){
+  const key=$('keyCol').value, rev=$('revCol').value, qty=$('qtyCol').value;
+  const box=$('compareCols'); box.innerHTML='';
+  headers.filter(h=>h!==key && h!==rev && h!==qty).forEach(h=>{
+    const lab=document.createElement('label'); const input=document.createElement('input'); input.type='checkbox'; input.value=h;
+    lab.appendChild(input); lab.appendChild(document.createTextNode(' '+h)); box.appendChild(lab);
+  });
+}
+$('reloadCols').onclick=loadColumns; $('sheet1').onchange=loadColumns; $('sheet2').onchange=loadColumns; $('headerRow').onchange=loadColumns; ['keyCol','revCol','qtyCol'].forEach(id=>$(id).onchange=renderChecks);
+$('clearChecks').onclick=()=>document.querySelectorAll('#compareCols input').forEach(x=>x.checked=false);
+$('selectVisible').onclick=()=>document.querySelectorAll('#compareCols input').forEach(x=>x.checked=true);
+function toObjects(rows){
+  const hr=Math.max(1,Number($('headerRow').value)||1)-1;
+  const map=headerMap(rows);
+  return rows.slice(hr+1).filter(r=>r.some(c=>clean(c)!=='')).map(r=>{ const o={}; map.forEach(m=>o[m.key]=r[m.idx]??''); return o; });
+}
+function joinUnique(vals){ const arr=[]; vals.forEach(v=>{ const s=clean(v); if(s && s.toUpperCase()!=='NAN' && !arr.includes(s)) arr.push(s); }); return arr.sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true})).join(','); }
+function aggregate(list, key, qty, rev, extras){
+  if(!$('groupByKey').checked) return list.filter(r=>clean(r[key])).map(r=>({...r, __present:true}));
+  const g=new Map();
+  list.forEach(r=>{ const k=clean(r[key]); if(!k)return; if(!g.has(k))g.set(k,[]); g.get(k).push(r); });
+  const out=[];
+  g.forEach((arr,k)=>{ const o={[key]:k,__present:true};
+    if(qty){ let total=0, any=false; arr.forEach(r=>{const n=num(r[qty]); if(n!==null){total+=n; any=true;}}); o[qty]=any?niceNum(total):''; }
+    if(rev) o[rev]=joinUnique(arr.map(r=>r[rev]));
+    extras.forEach(c=>o[c]=joinUnique(arr.map(r=>r[c])));
+    out.push(o);
+  });
+  return out;
+}
+function mfgLookup(wb){
+  const sheet=wb.SheetNames.find(s=>String(s).toUpperCase().includes('MFG')); if(!sheet) return new Map();
+  const rows=sheetRows(wb,sheet); const map=headerMap(rows); const keyCol=map.find(m=>m.key==='PART_NUMBER'); if(!keyCol)return new Map();
+  const typeCol=map.find(m=>m.key==='TYPE'); const mfgCol=map.find(m=>m.key==='MFG'); const out=new Map();
+  const hr=Math.max(1,Number($('headerRow').value)||1)-1;
+  rows.slice(hr+1).forEach(r=>{ const pn=clean(r[keyCol.idx]); if(!pn||out.has(pn))return; out.set(pn,{TYPE:typeCol?clean(r[typeCol.idx]):'',MFG:mfgCol?clean(r[mfgCol.idx]):''}); });
+  return out;
+}
+function compare(){
+  const key=$('keyCol').value, rev=$('revCol').value, qty=$('qtyCol').value;
+  const extras=[...document.querySelectorAll('#compareCols input:checked')].map(x=>x.value).filter(c=>c!==key&&c!==rev&&c!==qty);
+  if(!key){alert('請選主鍵欄位。');return}
+  if(!rev && !qty && extras.length===0){alert('請至少選 Revision、Quantity 或一個額外比較欄位。');return}
+  const a0=toObjects(rows1), b0=toObjects(rows2);
+  const a=aggregate(a0,key,qty,rev,extras), b=aggregate(b0,key,qty,rev,extras);
+  const A=new Map(a.map(r=>[clean(r[key]),r])), B=new Map(b.map(r=>[clean(r[key]),r]));
+  const allKeys=[...new Set([...A.keys(),...B.keys()])].filter(Boolean).sort((x,y)=>x.localeCompare(y,'zh-Hant',{numeric:true}));
+  const mfgA=$('includeMfg').checked&&wb1?mfgLookup(wb1):new Map(); const mfgB=$('includeMfg').checked&&wb2?mfgLookup(wb2):new Map();
+  const head=[key]; if(rev) head.push('Revision - Excel1','Revision - Excel2','Revision - 比對'); if(qty) head.push('Quantity - Excel1','Quantity - Excel2','QTY GAP');
+  extras.forEach(c=>head.push(c+' - Excel1',c+' - Excel2',c+' - 比對'));
+  if($('includeMfg').checked) head.push('TYPE','MFG'); head.push('REMARK');
+  outRows=[head]; outMeta=[];
+  let diff=0,newCnt=0,removeCnt=0,qtyCnt=0,revCnt=0;
+  allKeys.forEach(k=>{
+    const r1=A.get(k), r2=B.get(k); const present1=!!r1, present2=!!r2; let hasDiff=false, qtyChanged=false, revChanged=false, otherChanged=false;
+    const row=[k]; const meta={cells:{}, remark:''};
+    if(rev){ const v1=present1?clean(r1[rev]):''; const v2=present2?clean(r2[rev]):''; const s=sameVal(v1,v2)?'same':'different'; row.push(v1,v2,s); if(s!=='same'){hasDiff=true;revChanged=true;} }
+    if(qty){ const v1=present1?r1[qty]:''; const v2=present2?r2[qty]:''; const n1=num(v1), n2=num(v2); let gap='';
+      if(n1!==null || n2!==null) gap=niceNum((n2??0)-(n1??0));
+      row.push(v1,v2,gap); if(gap!=='' && Math.abs(Number(gap))>1e-9){hasDiff=true;qtyChanged=true;} }
+    extras.forEach(c=>{ const v1=present1?clean(r1[c]):''; const v2=present2?clean(r2[c]):''; const s=sameVal(v1,v2)?'same':'different'; row.push(v1,v2,s); if(s!=='same'){hasDiff=true;otherChanged=true;} });
+    let remark='';
+    if(!present1 && present2){remark='NEW';hasDiff=true;newCnt++;}
+    else if(present1 && !present2){remark='REMOVE';hasDiff=true;removeCnt++;}
+    else if(qtyChanged && revChanged) remark='BOTH CHANGE';
+    else if(qtyChanged) remark='QTY CHANGE';
+    else if(revChanged) remark='REV CHANGE';
+    else if(otherChanged) remark='FIELD CHANGE';
+    if(qtyChanged) qtyCnt++; if(revChanged) revCnt++; if(hasDiff) diff++;
+    if($('includeMfg').checked){ const mi=mfgB.get(k)||mfgA.get(k)||{}; row.push(mi.TYPE||'',mi.MFG||''); }
+    row.push(remark);
+    if(!$('onlyDiff').checked || hasDiff){ outRows.push(row); outMeta.push({remark, hasDiff}); }
+  });
+  renderTable();
+  $('summary').innerHTML=`共 ${allKeys.length} 筆主鍵 <span class="pill">差異 ${diff}</span><span class="pill">新增 ${newCnt}</span><span class="pill">移除 ${removeCnt}</span><span class="pill">顯示 ${outRows.length-1}</span>`;
+  $('kpis').innerHTML=`<div class="kpi"><b>${allKeys.length}</b><span>總 Part Number</span></div><div class="kpi"><b>${diff}</b><span>有差異</span></div><div class="kpi"><b>${qtyCnt}</b><span>QTY 變更</span></div><div class="kpi"><b>${revCnt}</b><span>REV 變更</span></div><div class="kpi"><b>${newCnt}</b><span>NEW</span></div><div class="kpi"><b>${removeCnt}</b><span>REMOVE</span></div>`;
+  $('resultCard').classList.remove('hidden');
+}
+function renderTable(){
+  const t=$('resultTable'); t.innerHTML='';
+  outRows.forEach((r,i)=>{ const tr=document.createElement('tr');
+    r.forEach((v,j)=>{ const cell=document.createElement(i?'td':'th'); cell.textContent=v; const h=outRows[0][j]||'';
+      if(i){ if(typeof v==='number' || (/^-?\d+(\.\d+)?$/.test(String(v)))) cell.classList.add('num'); if(v==='') cell.classList.add('miss'); if(v==='same') cell.classList.add('same'); if(v==='different') cell.classList.add('diff'); if(h==='QTY GAP' && Number(v)!==0) cell.classList.add('qtychg'); if(h==='REMARK'){ if(v==='NEW') cell.classList.add('new'); else if(v==='REMOVE') cell.classList.add('remove'); else if(v) cell.classList.add('diff'); }}
+      tr.appendChild(cell); }); t.appendChild(tr); });
+}
+$('compareBtn').onclick=compare;
+function download(name,blob){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),300); }
+$('downloadCsv').onclick=()=>{ if(!outRows.length)return; const csv=outRows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n'); download('excel_gap_report.csv',new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})); };
+$('downloadXlsx').onclick=()=>{ if(!outRows.length)return; const ws=XLSX.utils.aoa_to_sheet(outRows); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'GAP Report'); XLSX.writeFile(wb,'excel_gap_report.xlsx'); };
+</script>
+</body>
+</html>
